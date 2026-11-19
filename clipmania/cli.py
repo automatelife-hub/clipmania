@@ -55,6 +55,8 @@ def _ensure_utf8_stdio() -> None:
 def main(ctx: click.Context, config_path: Path | None, output_dir: Path | None, verbose: bool) -> None:
     """ClipMania — capture, clip, transform, and export video from any platform."""
     _ensure_utf8_stdio()
+    from .deps import ensure_interpreter_scripts_on_path
+    ensure_interpreter_scripts_on_path()
     ctx.ensure_object(dict)
 
     overrides = {}
