@@ -17,10 +17,11 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=7.0", "pytest-mock"]
-smart = ["opencv-python-headless>=4.8.0", "numpy>=1.24.0"]
+# opencv <5: 5.x removed CascadeClassifier (used for facecam detection)
+smart = ["opencv-python-headless>=4.8.0,<5", "numpy>=1.24.0"]
 editing = ["moviepy>=1.0.3"]
 all = [
-    "opencv-python-headless>=4.8.0",
+    "opencv-python-headless>=4.8.0,<5",
     "numpy>=1.24.0",
     "moviepy>=1.0.3",
 ]

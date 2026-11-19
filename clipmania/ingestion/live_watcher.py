@@ -99,6 +99,7 @@ class LiveWatcher:
                     self.state = WatcherState.OFFLINE
                     return self.state
 
+                self.cutter_config.stream_title = status.title
                 self.cutter = LiveCutter(
                     buffer_dir=self.buffer_dir,
                     output_dir=self.output_dir,

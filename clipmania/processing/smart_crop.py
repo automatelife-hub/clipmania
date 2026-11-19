@@ -69,6 +69,14 @@ def detect_facecam(
     if width <= 0 or height <= 0:
         return None
 
+    # OpenCV 5.x moved Haar cascades out of the main package.
+    if not hasattr(cv2, "CascadeClassifier"):
+        console.print(
+            "[dim yellow]ℹ This OpenCV build has no Haar cascades (OpenCV 5+). "
+            "Install with: pip install 'opencv-python-headless<5'[/]"
+        )
+        return None
+
     # Load Haar cascade face classifier
     cascade_path = cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
     face_cascade = cv2.CascadeClassifier(cascade_path)

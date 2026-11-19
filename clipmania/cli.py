@@ -785,6 +785,13 @@ def batch(ctx: click.Context, config_file: Path, workers: int, output_dir: Path 
     help="Minimum seconds between generated clips (default: 120).",
 )
 @click.option(
+    "--post-roll",
+    default=20,
+    type=int,
+    help="Seconds to keep recording after an audio spike before cutting, so the "
+         "reaction is in the clip (default: 20, 0 = cut immediately).",
+)
+@click.option(
     "--layout",
     type=click.Choice([l.value for l in Layout]),
     default="vertical-smart",
@@ -813,6 +820,7 @@ def watch(
     clip_interval: int,
     window: int,
     cooldown: int,
+    post_roll: int,
     layout: str,
     platform: str,
     audio_trigger: bool,
@@ -836,6 +844,8 @@ def watch(
         raise click.UsageError("--window must be positive.")
     if cooldown < 0:
         raise click.UsageError("--cooldown must be positive or zero.")
+    if post_roll < 0 or post_roll >= window:
+        raise click.UsageError("--post-roll must be >= 0 and shorter than --window.")
 
     from .ingestion.live_watcher import LiveWatcher
     from .processing.live_cutter import LiveCutterConfig
@@ -857,6 +867,7 @@ def watch(
         interval_seconds=clip_interval,
         enable_audio_trigger=audio_trigger,
         cooldown_seconds=cooldown,
+        post_roll_seconds=post_roll,
         layout=Layout(layout),
         platform=platform,
         fast_single_pass=fast,

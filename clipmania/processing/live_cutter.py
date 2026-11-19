@@ -2,17 +2,24 @@
 
 Monitors rolling live stream buffer segments, evaluates audio excitement peaks,
 and enforces interval-based and energy-based clipping.
+
+Spike clips are *centred* on the moment: when a spike is detected the cut is
+deferred by ``post_roll_seconds`` so the clip contains the build-up before the
+spike and the reaction after it, instead of ending exactly on the peak.
 """
 
 from __future__ import annotations
 
+import json
 import logging
 import math
 import re
+import statistics
 import subprocess
 import time
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
@@ -27,6 +34,9 @@ logger = logging.getLogger(__name__)
 console = Console()
 
 _MEAN_VOLUME_RE = re.compile(r"mean_volume:\s*(-?[\d.]+)\s*dB")
+
+# Orphaned raw extractions older than this are removed when a cutter starts.
+_STALE_RAW_SECONDS = 600
 
 
 def measure_segment_volume(segment_path: Path) -> float | None:
@@ -58,7 +68,7 @@ def measure_segment_volume(segment_path: Path) -> float | None:
         if match:
             return float(match.group(1))
     except Exception as exc:
-        logger.debug("Failed to measure audio volume for %s: %exc", segment_path, exc)
+        logger.debug("Failed to measure audio volume for %s: %s", segment_path, exc)
 
     return None
 
@@ -72,10 +82,38 @@ class LiveCutterConfig:
     enable_audio_trigger: bool = True
     energy_threshold_multiplier: float = 2.0  # e.g., 2.0x amplitude (~+6 dB)
     cooldown_seconds: int = 120  # min time between automatic clips
+    # Seconds to keep recording after a spike before cutting, so the reaction
+    # is included. Clamped to the clip window. 0 = cut immediately.
+    post_roll_seconds: int = 20
+    # Number of recent segments forming the loudness baseline (median).
+    baseline_segments: int = 60
     layout: Layout = Layout.VERTICAL_SMART
     platform: str | None = None
     channel: str = "live"
     fast_single_pass: bool = False
+    # Free-form context written into each clip's sidecar (e.g. stream title).
+    stream_title: str | None = None
+    write_sidecar: bool = True
+
+
+@dataclass
+class _PendingSpike:
+    detected_at: float
+    excess_db: float
+    volume_db: float
+    baseline_db: float
+
+
+@dataclass
+class HighlightInfo:
+    """Why a clip was cut — written next to the clip as ``<clip>.json``."""
+
+    reason: str
+    score: float = 0.0  # dB above baseline (0 for interval/manual clips)
+    volume_db: float | None = None
+    baseline_db: float | None = None
+    spike_offset_seconds: float | None = None  # where the moment sits inside the clip
+    extra: dict = field(default_factory=dict)
 
 
 class LiveCutter:
@@ -93,20 +131,78 @@ class LiveCutter:
 
         self.last_clip_time: float = 0.0
         self.last_interval_time: float = time.time()
-        self._volume_history: deque[float] = deque(maxlen=20)
+        self._volume_history: deque[float] = deque(maxlen=max(2, self.config.baseline_segments))
+        self._pending: _PendingSpike | None = None
+
+        self._cleanup_stale_raw()
+
+    # ------------------------------------------------------------------ helpers
+
+    def _cleanup_stale_raw(self) -> None:
+        """Remove raw extractions left behind by a crashed/killed run of this channel."""
+        if not self.output_dir.exists():
+            return
+        cutoff = time.time() - _STALE_RAW_SECONDS
+        for path in self.output_dir.glob(f"_raw_{self.config.channel}_*.mp4"):
+            try:
+                if path.stat().st_mtime < cutoff:
+                    path.unlink()
+                    logger.info("Removed stale raw clip %s", path)
+            except OSError:
+                pass
+
+    @property
+    def post_roll(self) -> float:
+        return float(max(0, min(self.config.post_roll_seconds, self.config.clip_window_seconds)))
+
+    @property
+    def pending_spike(self) -> bool:
+        return self._pending is not None
+
+    def baseline_db(self) -> float | None:
+        """Robust loudness baseline: median of recent segment volumes."""
+        if len(self._volume_history) < 2:
+            return None
+        return statistics.median(self._volume_history)
 
     def can_clip(self, current_time: float | None = None) -> bool:
         """Check if enough time has elapsed since the last clip to respect cooldown."""
         now = time.time() if current_time is None else current_time
         return (now - self.last_clip_time) >= self.config.cooldown_seconds
 
+    def _write_sidecar(self, clip: Path, info: HighlightInfo, now: float) -> None:
+        if not self.config.write_sidecar:
+            return
+        data = {
+            "clip": clip.name,
+            "channel": self.config.channel,
+            "stream_title": self.config.stream_title,
+            "reason": info.reason,
+            "score_db": round(info.score, 2),
+            "volume_db": info.volume_db,
+            "baseline_db": None if info.baseline_db is None else round(info.baseline_db, 2),
+            "spike_offset_seconds": info.spike_offset_seconds,
+            "clip_window_seconds": self.config.clip_window_seconds,
+            "layout": self.config.layout.value,
+            "cut_at": datetime.fromtimestamp(now, tz=timezone.utc).isoformat(),
+            **info.extra,
+        }
+        try:
+            clip.with_suffix(".json").write_text(json.dumps(data, indent=2), encoding="utf-8")
+        except OSError as exc:
+            logger.warning("Could not write sidecar for %s: %s", clip, exc)
+
+    # ----------------------------------------------------------------- clipping
+
     def trigger_clip(
         self,
         reason: str = "manual",
         current_time: float | None = None,
+        info: HighlightInfo | None = None,
     ) -> Path | None:
         """Extract a clip of recent buffer history and run it through the layout pipeline."""
         now = time.time() if current_time is None else current_time
+        info = info or HighlightInfo(reason=reason)
         console.print(f"[bold cyan]✂ Triggering live clip ({reason})[/] [dim]window={self.config.clip_window_seconds}s[/]")
 
         # Raw extraction is a temporary file inside output_dir (never CWD),
@@ -144,7 +240,9 @@ class LiveCutter:
                 )
 
             self.last_clip_time = now
-            console.print(f"[bold green]✓ Live clip produced:[/] {processed.name}")
+            self._write_sidecar(Path(processed), info, now)
+            score = f" [magenta]+{info.score:.1f} dB[/]" if info.score else ""
+            console.print(f"[bold green]✓ Live clip produced:[/] {Path(processed).name}{score}")
             return processed
         except Exception as exc:
             console.print(f"[red]✗ Failed to process live clip:[/] {exc}")
@@ -152,9 +250,39 @@ class LiveCutter:
         finally:
             Path(raw_clip).unlink(missing_ok=True)
 
-    def check_interval_timer(self, current_time: float | None = None) -> Path | None:
-        """Check if the periodic interval timer has expired and trigger a clip if ready."""
+    def _fire_pending(self, now: float) -> Path | None:
+        spike = self._pending
+        self._pending = None
+        if spike is None:
+            return None
+        elapsed = now - spike.detected_at
+        info = HighlightInfo(
+            reason="audio_energy_spike",
+            score=spike.excess_db,
+            volume_db=spike.volume_db,
+            baseline_db=spike.baseline_db,
+            spike_offset_seconds=round(max(0.0, self.config.clip_window_seconds - elapsed), 1),
+        )
+        return self.trigger_clip(reason="audio_energy_spike", current_time=now, info=info)
+
+    def check_pending_spike(self, current_time: float | None = None) -> Path | None:
+        """Cut a deferred spike clip once its post-roll has elapsed."""
+        if self._pending is None:
+            return None
         now = time.time() if current_time is None else current_time
+        if (now - self._pending.detected_at) >= self.post_roll:
+            return self._fire_pending(now)
+        return None
+
+    def check_interval_timer(self, current_time: float | None = None) -> Path | None:
+        """Fire any due spike clip, else trigger a periodic interval clip when due."""
+        now = time.time() if current_time is None else current_time
+
+        produced = self.check_pending_spike(now)
+        if produced is not None or self._pending is not None:
+            # A spike clip is (about to be) cut — don't stack an interval clip on it.
+            return produced
+
         if (now - self.last_interval_time) >= self.config.interval_seconds:
             self.last_interval_time = now
             if self.can_clip(now):
@@ -166,27 +294,51 @@ class LiveCutter:
         segment_path: Path,
         current_time: float | None = None,
     ) -> Path | None:
-        """Evaluate a new incoming HLS buffer segment for audio energy spikes."""
+        """Evaluate a new incoming HLS buffer segment for audio energy spikes.
+
+        A detected spike is queued and cut after ``post_roll_seconds`` (immediately
+        when post-roll is 0). Returns the clip path if one was produced this call.
+        """
         if not self.config.enable_audio_trigger:
             return None
 
         now = time.time() if current_time is None else current_time
+
+        # A queued spike whose post-roll has elapsed takes priority.
+        produced = self.check_pending_spike(now)
+        if produced is not None:
+            return produced
+
         volume = measure_segment_volume(segment_path)
         if volume is None:
             return None
 
-        # Check against running baseline if we have enough history
-        spike_detected = False
-        if len(self._volume_history) >= 2:
-            running_avg = sum(self._volume_history) / len(self._volume_history)
-            # Difference in dB needed to exceed amplitude multiplier
-            required_db_increase = 20.0 * math.log10(max(1.01, self.config.energy_threshold_multiplier))
-            if (volume - running_avg) >= required_db_increase:
-                spike_detected = True
-
+        baseline = self.baseline_db()
         self._volume_history.append(volume)
+        if baseline is None:
+            return None
 
-        if spike_detected and self.can_clip(now):
-            return self.trigger_clip(reason="audio_energy_spike", current_time=now)
+        # Difference in dB needed to exceed amplitude multiplier
+        required_db_increase = 20.0 * math.log10(max(1.01, self.config.energy_threshold_multiplier))
+        excess = volume - baseline
+        if excess < required_db_increase:
+            return None
 
-        return None
+        if self._pending is not None:
+            # Already capturing a moment — keep the strongest score.
+            if excess > self._pending.excess_db:
+                self._pending.excess_db = excess
+                self._pending.volume_db = volume
+            return None
+
+        if not self.can_clip(now):
+            return None
+
+        self._pending = _PendingSpike(
+            detected_at=now, excess_db=excess, volume_db=volume, baseline_db=baseline,
+        )
+        console.print(
+            f"[bold magenta]⚡ Spike +{excess:.1f} dB[/] [dim](baseline {baseline:.1f} dB) — "
+            f"cutting in {self.post_roll:.0f}s[/]"
+        )
+        return self.check_pending_spike(now)
