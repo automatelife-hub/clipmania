@@ -270,3 +270,34 @@ def test_stale_raw_files_removed_on_start(tmp_path):
     assert not stale.exists()
     assert fresh.exists()
     assert other.exists()  # another channel's watcher owns that file
+
+
+@patch("clipmania.processing.live_cutter.measure_segment_volume")
+def test_silent_segments_do_not_lower_baseline(mock_volume, tmp_path):
+    cutter = _cutter(tmp_path)
+    for t, v in enumerate([-80.0, -79.0, -81.0, -80.0, -22.0, -21.0]):
+        mock_volume.return_value = v
+        cutter.evaluate_new_segment(tmp_path / f"s{t}.ts", current_time=10.0 + t)
+    # Talking after a silent "starting soon" screen must not register as a spike.
+    assert not cutter.pending_spike
+    assert cutter.baseline_db() == -21.5
+
+
+@patch("clipmania.processing.live_cutter.clip_from_buffer")
+@patch("clipmania.processing.live_cutter.process_clip_single_pass")
+def test_fast_mode_records_layout_decision(mock_single, mock_clip, tmp_path):
+    import json
+    out = tmp_path / "out"
+    out.mkdir()
+    final = out / "chan_1.mp4"
+    final.write_bytes(b"x")
+    mock_clip.return_value = tmp_path / "raw.mp4"
+
+    def fake(**kw):
+        kw["decision"].update({"layout_used": "vertical-stacked", "scene": "facecam"})
+        return final
+    mock_single.side_effect = fake
+    cutter = _cutter(tmp_path, fast_single_pass=True, channel="chan")
+    assert cutter.trigger_clip(reason="manual", current_time=1.0) == final
+    data = json.loads(final.with_suffix(".json").read_text(encoding="utf-8"))
+    assert data["layout_used"] == "vertical-stacked"

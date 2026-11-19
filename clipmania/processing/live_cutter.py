@@ -35,6 +35,10 @@ console = Console()
 
 _MEAN_VOLUME_RE = re.compile(r"mean_volume:\s*(-?[\d.]+)\s*dB")
 
+# Segments quieter than this are silence (intermission / starting soon / muted)
+# and are kept out of the loudness baseline so ordinary talking isn't a "spike".
+_SILENCE_DB = -55.0
+
 # Orphaned raw extractions older than this are removed when a cutter starts.
 _STALE_RAW_SECONDS = 600
 
@@ -221,6 +225,7 @@ class LiveCutter:
             return None
 
         try:
+            decision: dict = {}
             if self.config.fast_single_pass:
                 final_path = self.output_dir / f"{self.config.channel}_{int(now)}.mp4"
                 processed = process_clip_single_pass(
@@ -229,9 +234,10 @@ class LiveCutter:
                     layout=self.config.layout,
                     channel=self.config.channel,
                     platform=self.config.platform,
+                    decision=decision,
                 )
+                info.extra.update(decision)
             else:
-                decision: dict = {}
                 processed = process_clip(
                     input_path=raw_clip,
                     output_dir=self.output_dir,
@@ -316,6 +322,8 @@ class LiveCutter:
         if volume is None:
             return None
 
+        if volume <= _SILENCE_DB:
+            return None  # silence: neither a spike nor part of the baseline
         baseline = self.baseline_db()
         self._volume_history.append(volume)
         if baseline is None:
