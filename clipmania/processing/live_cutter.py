@@ -231,13 +231,16 @@ class LiveCutter:
                     platform=self.config.platform,
                 )
             else:
+                decision: dict = {}
                 processed = process_clip(
                     input_path=raw_clip,
                     output_dir=self.output_dir,
                     layout=self.config.layout,
                     channel=self.config.channel,
                     platform=self.config.platform,
+                    decision=decision,
                 )
+                info.extra.update(decision)
 
             self.last_clip_time = now
             self._write_sidecar(Path(processed), info, now)

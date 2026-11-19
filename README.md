@@ -11,7 +11,7 @@ Powered by [Streamlink](https://streamlink.github.io/), [yt-dlp](https://github.
 - **Live stream clipping** — rolling HLS buffer via Streamlink + FFmpeg with instant "Clip Now" extraction
 - **VOD section clipping** — frame-accurate timestamp extraction from YouTube, Twitch VODs, Kick VODs
 - **Full short-form download** — grab complete TikTok and X video posts
-- **Smart layout transforms** — 4 modes for converting 16:9 → 9:16 vertical content
+- **Smart layout transforms** — 6 modes for converting 16:9 → 9:16 vertical content, including `vertical-smart`, which picks the best one per clip
 - **EBU R128 audio normalization** — two-pass precision loudness targeting (-14 LUFS)
 - **Platform-aware export** — validates output against TikTok, YouTube Shorts, Kick, Twitch, and X specs
 
@@ -100,8 +100,23 @@ Commands:
 |--------|-------------|
 | `horizontal` | Pass-through / scale to 1920×1080 |
 | `vertical-blur` | Blurred background fill, 1080×1920 (recommended for shorts) |
-| `vertical-stacked` | Facecam top + gameplay bottom |
+| `vertical-stacked` | Facecam top + gameplay bottom (panels cropped to shape, never stretched) |
 | `vertical-crop` | Simple centre crop to 9:16 |
+| `vertical-face` | 9:16 crop that follows the streamer (IRL / just chatting) |
+| `vertical-smart` | **Auto:** analyses the clip and picks stacked, face or blur |
+
+### vertical-smart (recommended for `watch`)
+Samples 10 frames and finds faces with OpenCV's YuNet model (downloaded once,
+~230 KB, to `%LOCALAPPDATA%/clipmania/models`; Haar cascades as fallback), then:
+
+| What it sees | Layout used |
+|---|---|
+| Persistent face in a corner + a calm rectangle around it in busy gameplay (webcam overlay) | `vertical-stacked`: the real overlay box goes on top, and the gameplay crop slides away from the webcam so it isn't shown twice |
+| A person who *is* the stream (IRL, just chatting, static room cam) | `vertical-face`: crop centred on them |
+| No person, a group shot (3+ people), or only chat emotes | `vertical-blur` |
+
+The choice is written to each live clip's `.json` sidecar (`layout_used`, `scene`).
+Requires `pip install -e ".[smart]"` (OpenCV < 5).
 
 ### vertical-blur
 Centres the 16:9 video and fills the top/bottom with a blurred, scaled version:
