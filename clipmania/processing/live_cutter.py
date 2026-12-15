@@ -26,6 +26,7 @@ from uuid import uuid4
 from rich.console import Console
 
 from clipmania.config import ClipManiaConfig
+from clipmania.utils import streamer_bucket
 from clipmania.ingestion.streamlink_live import clip_from_buffer
 from clipmania.processing.layouts import Layout
 from clipmania.processing.pipeline import process_clip, process_clip_single_pass
@@ -142,18 +143,30 @@ class LiveCutter:
 
     # ------------------------------------------------------------------ helpers
 
+    def _bucket(self, status: str) -> Path:
+        return streamer_bucket(self.output_dir, self.config.channel, status)
+
     def _cleanup_stale_raw(self) -> None:
         """Remove raw extractions left behind by a crashed/killed run of this channel."""
         if not self.output_dir.exists():
             return
         cutoff = time.time() - _STALE_RAW_SECONDS
-        for path in self.output_dir.glob(f"_raw_{self.config.channel}_*.mp4"):
-            try:
-                if path.stat().st_mtime < cutoff:
-                    path.unlink()
-                    logger.info("Removed stale raw clip %s", path)
-            except OSError:
-                pass
+        folders = [self.output_dir]
+        raw_dir = self.output_dir / self.config.channel / "raw"
+        if raw_dir.is_dir():
+            folders.append(raw_dir)
+        seen: set[Path] = set()
+        for folder in folders:
+            for path in folder.glob(f"_raw_{self.config.channel}_*.mp4"):
+                if path in seen:
+                    continue
+                seen.add(path)
+                try:
+                    if path.stat().st_mtime < cutoff:
+                        path.unlink()
+                        logger.info("Removed stale raw clip %s", path)
+                except OSError:
+                    pass
 
     @property
     def post_roll(self) -> float:
@@ -209,10 +222,11 @@ class LiveCutter:
         info = info or HighlightInfo(reason=reason)
         console.print(f"[bold cyan]✂ Triggering live clip ({reason})[/] [dim]window={self.config.clip_window_seconds}s[/]")
 
-        # Raw extraction is a temporary file inside output_dir (never CWD),
-        # removed once the processed clip exists or processing fails.
-        self.output_dir.mkdir(parents=True, exist_ok=True)
-        temp_raw = self.output_dir / f"_raw_{self.config.channel}_{uuid4().hex[:6]}.mp4"
+        # Raw extraction stays under the streamer's raw bucket (never CWD),
+        # and is removed once the processed clip exists or processing fails.
+        raw_dir = self._bucket("raw")
+        clip_dir = self._bucket("clipped")
+        temp_raw = raw_dir / f"_raw_{self.config.channel}_{uuid4().hex[:6]}.mp4"
         try:
             raw_clip = clip_from_buffer(
                 seconds=self.config.clip_window_seconds,
@@ -227,7 +241,7 @@ class LiveCutter:
         try:
             decision: dict = {}
             if self.config.fast_single_pass:
-                final_path = self.output_dir / f"{self.config.channel}_{int(now)}.mp4"
+                final_path = clip_dir / f"{self.config.channel}_{int(now)}.mp4"
                 processed = process_clip_single_pass(
                     input_path=raw_clip,
                     output_path=final_path,
@@ -240,7 +254,7 @@ class LiveCutter:
             else:
                 processed = process_clip(
                     input_path=raw_clip,
-                    output_dir=self.output_dir,
+                    output_dir=clip_dir,
                     layout=self.config.layout,
                     channel=self.config.channel,
                     platform=self.config.platform,

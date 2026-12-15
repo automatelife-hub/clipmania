@@ -1,0 +1,40 @@
+# Daily live watchlist, used by the "ClipJump Watchers" scheduled task (made 2026-12-10).
+# The owner chose "both lists": the brand streamers below plus every channel from gta6.txt.
+# Each channel gets a watcher that waits for it to go live and clips it while it is live.
+# One channel URL per line. Lines starting with # are ignored. The most-watched search
+# (ClipJump Top Streams) leaves out every channel on this list.
+#
+# CPU note: every channel that is live at the same time encodes its own clips. On 2026-11-19,
+# 14 live channels at once pinned the CPU at 100%, so the task runs the watchers with --fast.
+
+# --- Brand streamers (the channels the ClipJump brands post) ---
+https://www.twitch.tv/kaicenat               # KaiClipJump, ChatClipJump
+https://www.youtube.com/@IShowSpeed/live     # SpeedClipJump, ChatClipJump
+https://www.twitch.tv/xqc                    # xQcClipJump
+https://www.twitch.tv/caseoh_                # ChatClipJump
+https://kick.com/adinross                    # ChatClipJump
+https://www.youtube.com/@TypicalGamer/live   # ChatClipJump
+https://kick.com/theburntpeanut              # ChatClipJump
+https://www.twitch.tv/cohhcarnage            # ChatClipJump
+https://kick.com/iceposeidon                 # ChatClipJump
+
+# --- GTA 6 list (copied from gta6.txt on 2026-12-10, brand streamers above left out) ---
+https://www.twitch.tv/domingo
+https://www.youtube.com/@WindahBasudara/live
+https://www.twitch.tv/alanzoka
+https://www.twitch.tv/honeymad
+https://www.twitch.tv/rubius
+https://kick.com/rraenee
+https://www.youtube.com/@TGG_/live
+https://www.youtube.com/@Gameplayrj/live
+https://www.twitch.tv/djmariio
+https://www.twitch.tv/mythpat
+https://kick.com/3mr
+https://www.twitch.tv/jltomy
+https://kick.com/gabepeixe
+https://kick.com/bistecone
+https://www.youtube.com/@ludwig/live
+https://www.youtube.com/@TotalGaming093/live
+https://www.youtube.com/@JuanSGuarnizo/live
+https://www.youtube.com/@Rivers_gg/live
+https://www.youtube.com/@Jelly/live

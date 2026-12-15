@@ -30,7 +30,7 @@ def test_interval_timer_triggers_clip(mock_process, mock_clip, tmp_path):
 
 @patch("clipmania.processing.live_cutter.clip_from_buffer")
 @patch("clipmania.processing.live_cutter.process_clip")
-def test_trigger_clip_writes_raw_into_output_dir_and_cleans_it_up(mock_process, mock_clip, tmp_path):
+def test_trigger_clip_writes_raw_into_streamer_raw_bucket_and_cleans_it_up(mock_process, mock_clip, tmp_path):
     out_dir = tmp_path / "out"
     captured: dict[str, Path] = {}
 
@@ -47,7 +47,8 @@ def test_trigger_clip_writes_raw_into_output_dir_and_cleans_it_up(mock_process, 
     cutter = LiveCutter(buffer_dir=tmp_path / "buffer", output_dir=out_dir, config=LiveCutterConfig())
     cutter.trigger_clip(reason="manual", current_time=1.0)
 
-    assert captured["raw"].parent == out_dir
+    assert captured["raw"].parent == out_dir / cutter.config.channel / "raw"
+    assert mock_process.call_args.kwargs["output_dir"] == out_dir / cutter.config.channel / "clipped"
     assert not captured["raw"].exists(), "temporary raw clip should be deleted after processing"
 
 

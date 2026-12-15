@@ -97,3 +97,85 @@ def test_watcher_run_max_iterations(mock_probe, tmp_path):
     watcher.run(max_iterations=2)
     assert mock_probe.call_count == 2
 
+
+
+# ---------------------------------------------------------------- only these games
+
+GTA = ("Grand Theft Auto VI", "GTA 6")
+TWITCH = "https://twitch.tv/user"
+
+
+def _live(category, title="stream"):
+    return StreamStatus(is_live=True, url=TWITCH, title=title, category=category, qualities=("best",))
+
+
+@patch("clipmania.ingestion.live_watcher.probe_stream_status")
+@patch("clipmania.ingestion.live_watcher.start_live_buffer")
+def test_watcher_does_not_clip_a_stream_in_another_game(mock_start, mock_probe, tmp_path):
+    mock_probe.return_value = _live("Movie Night")
+    watcher = LiveWatcher(TWITCH, buffer_dir=tmp_path, only_games=GTA)
+    assert watcher.poll_once() == WatcherState.OFFLINE
+    assert watcher.poll_once() == WatcherState.OFFLINE
+    mock_start.assert_not_called()
+
+    mock_probe.return_value = _live("Grand Theft Auto VI")
+    assert watcher.poll_once() == WatcherState.LIVE
+    mock_start.assert_called_once()
+
+
+@patch("clipmania.ingestion.live_watcher.get_buffer_status")
+@patch("clipmania.ingestion.live_watcher.probe_stream_status")
+@patch("clipmania.ingestion.live_watcher.start_live_buffer")
+@patch("clipmania.ingestion.live_watcher.stop_live_buffer")
+def test_watcher_stops_clipping_when_the_streamer_switches_games(mock_stop, mock_start, mock_probe, mock_buf, tmp_path):
+    now = [1000.0]
+    mock_buf.return_value = MagicMock(spec=BufferState)
+    mock_probe.return_value = _live("Grand Theft Auto VI")
+    watcher = LiveWatcher(TWITCH, buffer_dir=tmp_path, only_games=GTA, game_recheck_seconds=300,
+                          clock=lambda: now[0])
+    assert watcher.poll_once() == WatcherState.LIVE
+    assert mock_probe.call_count == 1
+
+    # Before the recheck time no new probe is made.
+    mock_probe.return_value = _live("Just Chatting")
+    now[0] += 299
+    assert watcher.poll_once() == WatcherState.LIVE
+    assert mock_probe.call_count == 1
+
+    # At the recheck the switch is seen: the buffer stops and the watcher waits again.
+    now[0] += 1
+    assert watcher.poll_once() == WatcherState.OFFLINE
+    assert mock_probe.call_count == 2
+    mock_stop.assert_called_once_with(buffer_dir=tmp_path)
+    assert watcher.cutter is None
+
+
+@patch("clipmania.ingestion.live_watcher.get_buffer_status")
+@patch("clipmania.ingestion.live_watcher.probe_stream_status")
+@patch("clipmania.ingestion.live_watcher.start_live_buffer")
+@patch("clipmania.ingestion.live_watcher.stop_live_buffer")
+def test_watcher_keeps_clipping_when_a_recheck_fails(mock_stop, mock_start, mock_probe, mock_buf, tmp_path):
+    now = [0.0]
+    mock_buf.return_value = MagicMock(spec=BufferState)
+    mock_probe.return_value = _live("Grand Theft Auto VI")
+    watcher = LiveWatcher(TWITCH, buffer_dir=tmp_path, only_games=GTA, game_recheck_seconds=300,
+                          clock=lambda: now[0])
+    watcher.poll_once()
+    mock_probe.return_value = StreamStatus(is_live=False, url=TWITCH, error="Streamlink probe timed out after 15s")
+    now[0] += 300
+    assert watcher.poll_once() == WatcherState.LIVE
+    mock_stop.assert_not_called()
+
+
+@patch("clipmania.ingestion.live_watcher.get_buffer_status")
+@patch("clipmania.ingestion.live_watcher.probe_stream_status")
+@patch("clipmania.ingestion.live_watcher.start_live_buffer")
+def test_watcher_without_games_never_rechecks(mock_start, mock_probe, mock_buf, tmp_path):
+    now = [0.0]
+    mock_buf.return_value = MagicMock(spec=BufferState)
+    mock_probe.return_value = _live("Movie Night")
+    watcher = LiveWatcher(TWITCH, buffer_dir=tmp_path, clock=lambda: now[0])
+    assert watcher.poll_once() == WatcherState.LIVE
+    now[0] += 10_000
+    watcher.poll_once()
+    assert mock_probe.call_count == 1

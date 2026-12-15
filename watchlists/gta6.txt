@@ -8,6 +8,11 @@
 # Twitch/Kick handles that were offline could not be verified to exist (streamlink
 # reports offline and nonexistent channels the same way).
 
+# --- Live check 2026-11-27: confirmed on streamlink, GTA 6 in the title ---
+https://www.twitch.tv/domingo                 # GTA VI, approaching the ending
+https://www.twitch.tv/cohhcarnage             # GTA 6
+https://kick.com/iceposeidon                 # finishing the GTA 6 story
+
 # --- Tier 1: biggest audiences ---
 https://www.twitch.tv/kaicenat               # live; full playthrough from 8PM ET
 https://www.youtube.com/@IShowSpeed/live     # live; 10-12h/day, no marathon

@@ -15,6 +15,7 @@ from pathlib import Path
 from rich.console import Console
 
 from clipmania.config import ClipManiaConfig
+from clipmania.games import plays_game
 from clipmania.ingestion.stream_probe import StreamStatus, probe_stream_status
 from clipmania.ingestion.streamlink_live import (
     get_buffer_status,
@@ -52,8 +53,18 @@ class LiveWatcher:
         segment_duration: int = 5,
         playlist_size: int = 24,
         quality: str = "best",
+        only_games: tuple[str, ...] = (),
+        game_recheck_seconds: float = 300,
+        clock=time.monotonic,
     ) -> None:
         self.url = url
+        # Clip only while the stream is in one of these games (empty = every game). While
+        # clipping, the game is checked again every game_recheck_seconds.
+        self.only_games = tuple(only_games)
+        self.game_recheck_seconds = game_recheck_seconds
+        self._clock = clock
+        self._game_checked_at = 0.0
+        self._skipped_game: str | None = None
         self.channel = extract_channel(url)
         self.check_interval = check_interval
         self.live_poll_interval = live_poll_interval
@@ -80,7 +91,17 @@ class LiveWatcher:
         if self.state == WatcherState.OFFLINE:
             status = probe_stream_status(self.url)
             self.current_status = status
+            if status.is_live and not self._in_game(status):
+                shown = self._game_shown(status)
+                if shown != self._skipped_game:  # say it once, not on every poll
+                    console.print(
+                        f"[yellow]Not clipped:[/] {self.channel} is live in {shown}, "
+                        "which is not one of the games in clipmania.toml."
+                    )
+                    self._skipped_game = shown
+                return self.state
             if status.is_live:
+                self._skipped_game = None
                 console.print(
                     f"[bold green]🔴 Stream is LIVE:[/] {status.title or self.url} "
                     f"by [cyan]{status.author or self.channel}[/]"
@@ -106,6 +127,7 @@ class LiveWatcher:
                     config=self.cutter_config,
                 )
                 self._seen_segments.clear()
+                self._game_checked_at = self._clock()
             else:
                 logger.debug("Channel %s is offline (%s)", self.channel, status.error)
 
@@ -118,6 +140,20 @@ class LiveWatcher:
                 console.print(f"[yellow]⏹ Live buffer stopped for {self.channel}. Returning to OFFLINE mode.[/]")
                 self._on_stream_end()
                 return self.state
+
+            if self.only_games and self._clock() - self._game_checked_at >= self.game_recheck_seconds:
+                self._game_checked_at = self._clock()
+                status = probe_stream_status(self.url)
+                # A failed probe proves nothing; only a live stream in another game stops clipping.
+                if status.is_live and not self._in_game(status):
+                    shown = self._game_shown(status)
+                    console.print(
+                        f"[yellow]Clipping stops:[/] {self.channel} switched to {shown}, "
+                        "which is not one of the games in clipmania.toml."
+                    )
+                    self._skipped_game = shown
+                    self._on_stream_end()
+                    return self.state
 
             # If cutter is active, perform interval and segment checks
             if self.cutter is not None:
@@ -134,6 +170,13 @@ class LiveWatcher:
             return self.state
 
         return self.state
+
+    def _in_game(self, status: StreamStatus) -> bool:
+        return plays_game(self.only_games, self.url, status.category, status.title)
+
+    @staticmethod
+    def _game_shown(status: StreamStatus) -> str:
+        return status.category or status.title or "an unknown category"
 
     def _on_stream_end(self) -> None:
         """Handle stream shutdown and cleanup."""

@@ -1,0 +1,33 @@
+# Settings for the daily search for the most-watched live streams on Twitch and Kick.
+# Change a value here and save the file. Run scripts/top_streams.py check to see the effect.
+
+# How many streams to follow in one round.
+# Raise it when more channels post the clips. Today only ChatClipJump posts, at most 3 clips per streamer a day.
+max_streams = 4
+
+# How many hours one round of watching lasts before the search runs again.
+round_hours = 4.0
+
+# Only streams in these languages are followed (two-letter codes).
+# Add "pt" and "es" once ClipJump Brasil and ClipJump Español have their channel IDs in brands.toml.
+languages = ["en"]
+
+# The search starts no new round while the disk has less free space than this, in GB.
+# Clips are never deleted automatically. Set it to 0 to turn the check off.
+min_free_gb = 50.0
+
+# A stream is left out when its category name contains one of these words.
+skip_category_words = ["slots", "casino", "gambling", "poker", "roulette", "blackjack", "betting"]
+
+# A stream is left out when its category is exactly one of these names.
+skip_categories = ["Music", "DJs", "Sports", "Special Events", "ASMR", "Pools, Hot Tubs, and Beaches"]
+
+# Channels the search never follows, such as official esports channels. Write the name in lower case letters and digits only.
+# A streamer you list by name in brands.toml is not affected by this list.
+blocked = [
+  "riotgames", "valorant", "valorantamericas", "valorantemea", "valorantpacific", "lck", "lec",
+  "lcs", "eslcs", "esldota2", "dota2ti", "pgl", "blastpremier", "rocketleague", "rainbow6",
+  "fortnite", "callofduty", "easportsfc", "kingsleague", "twitchrivals",
+  # Official company channels, added 2026-12-10 at the owner's request.
+  "chess", "worldoftanks",
+]

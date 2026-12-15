@@ -33,3 +33,7 @@ buffer/
 .DS_Store
 Thumbs.db
 logs/
+watchlists/top-now.txt
+
+# Clips rendered for posting by hand (scripts/ready_to_post.py)
+ready_to_post/

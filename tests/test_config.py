@@ -105,3 +105,21 @@ class TestLoadConfigEnv:
         bad_toml.write_text("not = [valid toml")
         with pytest.raises(ValueError, match="valid TOML syntax"):
             load_config(config_path=bad_toml)
+
+
+class TestOnlyGames:
+    """[games] only = [...] limits live clipping to those games."""
+
+    def test_default_is_every_game(self):
+        assert ClipManiaConfig().only_games == ()
+
+    def test_reads_the_games_list(self, tmp_path):
+        f = tmp_path / "c.toml"
+        f.write_text('[games]\nonly = ["Grand Theft Auto VI", "GTA 6"]\n', encoding="utf-8")
+        assert load_config(config_path=f).only_games == ("Grand Theft Auto VI", "GTA 6")
+
+    def test_rejects_a_list_that_is_not_strings(self, tmp_path):
+        f = tmp_path / "c.toml"
+        f.write_text('[games]\nonly = "Grand Theft Auto VI"\n', encoding="utf-8")
+        with pytest.raises(ValueError, match="games"):
+            load_config(config_path=f)
