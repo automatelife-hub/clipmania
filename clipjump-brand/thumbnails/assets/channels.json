@@ -1,0 +1,32 @@
+{
+  "chat": {
+    "accent": "#FFD23F",
+    "tag": "CHAT",
+    "name": "ChatClipJump"
+  },
+  "speed": {
+    "accent": "#FF6B1A",
+    "tag": "SPEED",
+    "name": "SpeedClipJump"
+  },
+  "kai": {
+    "accent": "#FF3D8B",
+    "tag": "KAI",
+    "name": "KaiClipJump"
+  },
+  "xqc": {
+    "accent": "#1FD1E6",
+    "tag": "xQc",
+    "name": "xQcClipJump"
+  },
+  "brasil": {
+    "accent": "#2BD47D",
+    "tag": "BRASIL",
+    "name": "ClipJump Brasil"
+  },
+  "espanol": {
+    "accent": "#A86BFF",
+    "tag": "ESPAÑOL",
+    "name": "ClipJump Español"
+  }
+}
