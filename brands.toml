@@ -1,0 +1,138 @@
+# Channel brands for scripts/buffer_autopost.py.
+#
+# Every clip is posted by exactly one brand.
+#   creators   Streamers this brand takes (folder names under output/; case and
+#              punctuation are ignored).
+#   weight     When two brands list the same streamer, clips are dealt between them in
+#              this proportion (2 against 1 = two clips in three). A clip always lands
+#              on the same brand, and so does its hook re-cut.
+#   catch_all  true = also take streamers no brand lists. No brand sets it, so those
+#              streamers are not posted. `buffer_autopost.py brands` lists them.
+#   found      true = also take streamers the daily search found (scripts/top_streams.py)
+#              whose language is this brand's. A streamer a brand lists by name still goes
+#              where it is listed. Names blocked in discovery.toml are never taken.
+#   language   en, pt or es. Sets the post text and the on-video headline.
+#   channels   The scheduler's channel ID per platform (Buffer IDs today). A brand
+#              with no channels cannot be planned: create its accounts, connect them
+#              to the scheduler, then paste the IDs here. A platform takes one ID
+#              (youtube = "id1") or a list (youtube = ["id1", "id2"]); with a list the
+#              brand rotates between the accounts and each keeps its own daily limit.
+#   metricool  A [brands.<key>.metricool] table with user_id and blog_id (the two numbers in
+#              Metricool's address bar when the brand is open) makes the daily run post this
+#              brand through Metricool instead of Buffer. The channel IDs stay as they are:
+#              they keep naming the accounts for the limits and the records. One account per
+#              platform. A brand that was never in Buffer still needs a channels entry per
+#              platform, and any label of your own works (youtube = "speed-youtube").
+#              Remove the table to post through Buffer again.
+#   handle    Shown in the Instagram text ("Follow @..."). Leave empty until it exists.
+#   accent     The brand's colour, "#RRGGBB". With it, hook re-cuts carry the brand look (kit font, accent line, corner mark); remove the line for the plain look.
+#
+# The five new brands were named on 2026-11-29; the owner creates the accounts and the
+# art. Rename them freely; the key in [brands.<key>] is what `--brand` takes and what
+# the state file is named after.
+
+[brands.chatclipjump]
+name = "ChatClipJump"
+handle = "@chatclipjump"
+language = "en"
+accent = "#FFD23F"
+found = true
+default = true            # keeps logs/autopost_state.json
+creators = [
+    "ishowspeed", "kaicenat", "caseoh", "adinross", "typicalgamer",
+    "theburntpeanut", "cohhcarnage", "iceposeidon",
+]
+weight = 1
+affiliate_url = "https://link.amazon/B009SFC4w"
+disclosure = "#ad As an Amazon Associate I earn from qualifying purchases."
+
+[brands.chatclipjump.channels]
+tiktok = "6afeb390ece6dfde5f1b7d68"
+instagram = "6afeaf10ece6dfde5f1b4e92"
+youtube = "6afeadccece6dfde5f1b2a6b"
+
+# Posts through Metricool for now (owner, 2026-12-03): the three Buffer channels above are
+# locked until slots are bought. Metricool labels this brand "scamshorti", but its accounts
+# are ChatClipJump's. Remove this table to post through Buffer again.
+[brands.chatclipjump.metricool]
+user_id = "4742430"
+blog_id = "6148138"
+
+# Speed only. Takes two of every three Speed clips; the flagship keeps the third.
+[brands.speed]
+name = "SpeedClipJump"
+handle = ""
+language = "en"
+accent = "#FF6B1A"
+creators = ["ishowspeed"]
+weight = 2
+affiliate_url = "https://link.amazon/B009SFC4w"
+disclosure = "#ad As an Amazon Associate I earn from qualifying purchases."
+
+[brands.speed.channels]
+# tiktok = ""
+# instagram = ""
+# youtube = ""
+
+# Kai only. Same two-in-three split with the flagship.
+[brands.kai]
+name = "KaiClipJump"
+handle = ""
+language = "en"
+accent = "#FF3D8B"
+creators = ["kaicenat"]
+weight = 2
+affiliate_url = "https://link.amazon/B009SFC4w"
+disclosure = "#ad As an Amazon Associate I earn from qualifying purchases."
+
+[brands.kai.channels]
+# tiktok = ""
+# instagram = ""
+# youtube = ""
+
+# xQc only, and all of it: his streams bring the most clips and the most swearing, so
+# they stay off the flagship. To share them again, add "xqc" back to the flagship's
+# creators and give this brand a weight, as Speed and Kai have.
+[brands.xqc]
+name = "xQcClipJump"
+handle = ""
+language = "en"
+accent = "#1FD1E6"
+creators = ["xqc"]
+affiliate_url = "https://link.amazon/B009SFC4w"
+disclosure = "#ad As an Amazon Associate I earn from qualifying purchases."
+
+[brands.xqc.channels]
+# tiktok = ""
+# instagram = ""
+# youtube = ""
+
+# Brazilian Portuguese. No affiliate line: the Amazon link above is a US one.
+[brands.brasil]
+name = "ClipJump Brasil"
+handle = ""
+language = "pt"
+accent = "#2BD47D"
+found = true
+creators = ["alanzoka", "loudcoringa", "gabepeixe", "gameplayrj"]
+
+[brands.brasil.channels]
+# tiktok = ""
+# instagram = ""
+# youtube = ""
+
+# Spanish.
+[brands.espanol]
+name = "ClipJump Español"
+handle = ""
+language = "es"
+accent = "#A86BFF"
+found = true
+creators = [
+    "illojuan", "auronplay", "rdjavi", "rubius", "djmariio", "juansguarnizo", "riversgg",
+]
+
+[brands.espanol.channels]
+# tiktok = ""
+# instagram = ""
+# youtube = ""

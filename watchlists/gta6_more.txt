@@ -1,0 +1,23 @@
+# GTA 6 creator watchlist #2 — compiled 2026-11-19 (launch day 2)
+# STOPPED 2026-11-19 2:25 PM CT: running these 10 alongside gta6.txt's 5 pinned the CPU at
+# 100% (14 ffmpeg processes). Re-launch only a few at a time, e.g. with --limit.
+# Creators not in gta6.txt, picked from Streams Charts' day-1 GTA VI rankings.
+# Use with:  .venv\Scripts\python.exe scripts\watch_list.py watchlists\gta6_more.txt --fast --clip-interval 600
+#
+# "live" = streamlink probe at 11:00 AM CT on 2026-11-19 showed the channel live in GTA VI.
+# Offline Twitch/Kick handles can't be confirmed to exist by streamlink (offline and
+# nonexistent look the same); the watcher just waits until they go live.
+
+# --- Live now in GTA VI ---
+https://www.twitch.tv/illojuan               # live; ES; highest single-stream GTA VI peak (562K–704K)
+https://www.twitch.tv/auronplay              # live; ES; PS5 Pro GTA VI marathon
+https://www.twitch.tv/trymacs                # live; DE; "5 Tage GTA 6 Stream"
+https://www.youtube.com/@LOUDCoringa/live    # live; BR; 272K YouTube personal peak record
+https://www.youtube.com/@RDjavi/live         # live; ES (DO); 643K hours watched day 1
+https://kick.com/hype                        # live; TR; 153K Kick personal peak record
+
+# --- Offline at check (big GTA VI audiences, English-speaking) ---
+https://kick.com/theburntpeanut              # 3.1–3.9M hours watched day 1 (#2 overall)
+https://www.twitch.tv/caseoh_                # named in day-1 Twitch GTA VI rankings
+https://kick.com/adinross                    # early-access GTA VI streamer
+https://www.youtube.com/@TypicalGamer/live   # CA; 1.06M hours watched day 1

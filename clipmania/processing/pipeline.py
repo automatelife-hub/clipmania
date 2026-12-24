@@ -30,8 +30,11 @@ def process_clip(
     *,
     cam_crop: str | None = None,
     game_crop: str | None = None,
+    decision: dict | None = None,
 ) -> Path:
     """Run the full processing pipeline on a raw clip.
+
+    *decision*, if given, receives what ``vertical-smart`` picked.
 
     Steps:
       1. Probe input video
@@ -66,6 +69,8 @@ def process_clip(
             layout_kwargs["cam_crop"] = cam_crop
         if game_crop:
             layout_kwargs["game_crop"] = game_crop
+        if decision is not None:
+            layout_kwargs["decision"] = decision
 
         # Step 1: Layout transform
         # Q1: If video has audio, copy audio stream into an MKV intermediate container
@@ -139,6 +144,7 @@ def process_clip_single_pass(
     *,
     cam_crop: str | None = None,
     game_crop: str | None = None,
+    decision: dict | None = None,
 ) -> Path:
     """Combined layout + audio normalization in a single FFmpeg invocation.
 
@@ -161,6 +167,7 @@ def process_clip_single_pass(
             channel=channel,
             cam_crop=cam_crop,
             game_crop=game_crop,
+            decision=decision,
         )
 
     # Reuse shared filter string definitions

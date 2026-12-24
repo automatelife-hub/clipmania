@@ -185,6 +185,28 @@ def is_live_url(url: str) -> bool:
 # ---------------------------------------------------------------------------
 
 _UNSAFE_RE = re.compile(r"[^\w\-.]")
+_CLIP_CHANNEL_RE = re.compile(
+    r"^(?:tiktok|youtube_shorts|kick|twitch|x|clip)_(.+)_(\d{8})_"
+)
+_RAW_CHANNEL_RE = re.compile(r"^_raw_(.+)_([0-9a-fA-F]{6})\.mp4$")
+CLIP_STATUSES = ("raw", "clipped", "queued", "posted", "failed")
+
+
+def channel_from_clip_name(name: str) -> str:
+    """Streamer folder name parsed from a clip or raw-extraction filename."""
+    match = _CLIP_CHANNEL_RE.match(name) or _RAW_CHANNEL_RE.match(name)
+    channel = match.group(1) if match else "unknown"
+    return _UNSAFE_RE.sub("_", channel).strip("._")[:40] or "unknown"
+
+
+def streamer_bucket(output_dir: Path, channel: str, status: str) -> Path:
+    """``output/<streamer>/<status>`` for raw, clipped, queued, posted, or failed."""
+    if status not in CLIP_STATUSES:
+        raise ValueError(f"Unknown clip status: {status}")
+    folder = _UNSAFE_RE.sub("_", channel).strip("._")[:40] or "unknown"
+    path = Path(output_dir) / folder / status
+    path.mkdir(parents=True, exist_ok=True)
+    return path
 
 
 def safe_filename(

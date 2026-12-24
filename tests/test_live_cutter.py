@@ -30,7 +30,7 @@ def test_interval_timer_triggers_clip(mock_process, mock_clip, tmp_path):
 
 @patch("clipmania.processing.live_cutter.clip_from_buffer")
 @patch("clipmania.processing.live_cutter.process_clip")
-def test_trigger_clip_writes_raw_into_output_dir_and_cleans_it_up(mock_process, mock_clip, tmp_path):
+def test_trigger_clip_writes_raw_into_streamer_raw_bucket_and_cleans_it_up(mock_process, mock_clip, tmp_path):
     out_dir = tmp_path / "out"
     captured: dict[str, Path] = {}
 
@@ -47,7 +47,8 @@ def test_trigger_clip_writes_raw_into_output_dir_and_cleans_it_up(mock_process, 
     cutter = LiveCutter(buffer_dir=tmp_path / "buffer", output_dir=out_dir, config=LiveCutterConfig())
     cutter.trigger_clip(reason="manual", current_time=1.0)
 
-    assert captured["raw"].parent == out_dir
+    assert captured["raw"].parent == out_dir / cutter.config.channel / "raw"
+    assert mock_process.call_args.kwargs["output_dir"] == out_dir / cutter.config.channel / "clipped"
     assert not captured["raw"].exists(), "temporary raw clip should be deleted after processing"
 
 
@@ -105,9 +106,16 @@ def test_audio_energy_trigger_detects_spike(mock_process, mock_clip, mock_volume
     mock_volume.return_value = -15.0
     result = cutter.evaluate_new_segment(tmp_path / "seg3.ts", current_time=70.0)
 
+    # Spike is queued; the cut waits for the post-roll so the reaction is included.
+    assert result is None
+    assert cutter.pending_spike
+    assert mock_clip.call_count == 0
+
+    result = cutter.check_interval_timer(current_time=90.0)
     assert result == tmp_path / "final.mp4"
     assert mock_clip.call_count == 1
-    assert cutter.last_clip_time == 70.0
+    assert cutter.last_clip_time == 90.0
+    assert not cutter.pending_spike
 
 
 @patch("clipmania.processing.live_cutter.measure_segment_volume")
@@ -172,3 +180,125 @@ def test_trigger_clip_fast_single_pass(mock_single_pass, mock_clip, tmp_path):
     assert result == tmp_path / "out_fast.mp4"
     mock_single_pass.assert_called_once()
 
+
+
+# --- smart highlight behaviour ------------------------------------------------
+
+def _cutter(tmp_path, **kw):
+    cfg = LiveCutterConfig(interval_seconds=300, cooldown_seconds=60, **kw)
+    c = LiveCutter(buffer_dir=tmp_path / "buffer", output_dir=tmp_path / "out", config=cfg)
+    c.last_clip_time = 0.0
+    c.last_interval_time = 0.0
+    return c
+
+
+@patch("clipmania.processing.live_cutter.measure_segment_volume")
+@patch("clipmania.processing.live_cutter.clip_from_buffer")
+@patch("clipmania.processing.live_cutter.process_clip")
+def test_zero_post_roll_cuts_immediately(mock_process, mock_clip, mock_volume, tmp_path):
+    mock_clip.return_value = tmp_path / "raw.mp4"
+    mock_process.return_value = tmp_path / "final.mp4"
+    cutter = _cutter(tmp_path, post_roll_seconds=0, write_sidecar=False)
+    for v, t in [(-25.0, 10.0), (-25.0, 15.0), (-12.0, 70.0)]:
+        mock_volume.return_value = v
+        result = cutter.evaluate_new_segment(tmp_path / f"s{t}.ts", current_time=t)
+    assert result == tmp_path / "final.mp4"
+
+
+@patch("clipmania.processing.live_cutter.measure_segment_volume")
+def test_median_baseline_resists_single_loud_outlier(mock_volume, tmp_path):
+    cutter = _cutter(tmp_path)
+    for i, v in enumerate([-25.0, -25.0, -25.0, -5.0, -25.0]):
+        mock_volume.return_value = v
+        cutter._volume_history.append(v)
+    # A mean baseline would be -21 dB; the median stays at the speech level.
+    assert cutter.baseline_db() == -25.0
+
+
+@patch("clipmania.processing.live_cutter.measure_segment_volume")
+@patch("clipmania.processing.live_cutter.clip_from_buffer")
+@patch("clipmania.processing.live_cutter.process_clip")
+def test_interval_clip_suppressed_while_spike_pending(mock_process, mock_clip, mock_volume, tmp_path):
+    mock_clip.return_value = tmp_path / "raw.mp4"
+    mock_process.return_value = tmp_path / "final.mp4"
+    cutter = _cutter(tmp_path, write_sidecar=False)
+    for v, t in [(-25.0, 10.0), (-25.0, 15.0), (-10.0, 400.0)]:
+        mock_volume.return_value = v
+        cutter.evaluate_new_segment(tmp_path / f"s{t}.ts", current_time=t)
+    assert cutter.pending_spike
+    # Interval is overdue, but the pending spike must not get a duplicate interval clip.
+    assert cutter.check_interval_timer(current_time=405.0) is None
+    assert mock_clip.call_count == 0
+
+
+@patch("clipmania.processing.live_cutter.measure_segment_volume")
+@patch("clipmania.processing.live_cutter.clip_from_buffer")
+@patch("clipmania.processing.live_cutter.process_clip")
+def test_spike_clip_writes_scored_sidecar(mock_process, mock_clip, mock_volume, tmp_path):
+    import json
+    out = tmp_path / "out"
+    out.mkdir()
+    final = out / "tiktok_chan_1.mp4"
+    final.write_bytes(b"x")
+    mock_clip.return_value = tmp_path / "raw.mp4"
+    mock_process.return_value = final
+    cutter = _cutter(tmp_path, post_roll_seconds=20, channel="chan", stream_title="GTA 6 day one")
+    for v, t in [(-25.0, 10.0), (-25.0, 15.0), (-15.0, 70.0), (-9.0, 75.0)]:
+        mock_volume.return_value = v
+        cutter.evaluate_new_segment(tmp_path / f"s{t}.ts", current_time=t)
+    assert cutter.check_interval_timer(current_time=90.0) == final
+
+    data = json.loads(final.with_suffix(".json").read_text(encoding="utf-8"))
+    assert data["reason"] == "audio_energy_spike"
+    assert data["score_db"] == 16.0  # strongest spike during post-roll wins
+    assert data["stream_title"] == "GTA 6 day one"
+    assert data["spike_offset_seconds"] == 40.0  # 60s window, cut 20s after the spike
+
+
+def test_stale_raw_files_removed_on_start(tmp_path):
+    import os
+    out = tmp_path / "out"
+    out.mkdir()
+    stale = out / "_raw_chan_abc123.mp4"
+    fresh = out / "_raw_chan_def456.mp4"
+    other = out / "_raw_otherchan_aaa111.mp4"
+    for f in (stale, fresh, other):
+        f.write_bytes(b"x")
+    old = os.path.getmtime(stale) - 3600
+    os.utime(stale, (old, old))
+    os.utime(other, (old, old))
+    LiveCutter(buffer_dir=tmp_path / "b", output_dir=out, config=LiveCutterConfig(channel="chan"))
+    assert not stale.exists()
+    assert fresh.exists()
+    assert other.exists()  # another channel's watcher owns that file
+
+
+@patch("clipmania.processing.live_cutter.measure_segment_volume")
+def test_silent_segments_do_not_lower_baseline(mock_volume, tmp_path):
+    cutter = _cutter(tmp_path)
+    for t, v in enumerate([-80.0, -79.0, -81.0, -80.0, -22.0, -21.0]):
+        mock_volume.return_value = v
+        cutter.evaluate_new_segment(tmp_path / f"s{t}.ts", current_time=10.0 + t)
+    # Talking after a silent "starting soon" screen must not register as a spike.
+    assert not cutter.pending_spike
+    assert cutter.baseline_db() == -21.5
+
+
+@patch("clipmania.processing.live_cutter.clip_from_buffer")
+@patch("clipmania.processing.live_cutter.process_clip_single_pass")
+def test_fast_mode_records_layout_decision(mock_single, mock_clip, tmp_path):
+    import json
+    out = tmp_path / "out"
+    out.mkdir()
+    final = out / "chan_1.mp4"
+    final.write_bytes(b"x")
+    mock_clip.return_value = tmp_path / "raw.mp4"
+
+    def fake(**kw):
+        kw["decision"].update({"layout_used": "vertical-stacked", "scene": "facecam"})
+        return final
+    mock_single.side_effect = fake
+    cutter = _cutter(tmp_path, fast_single_pass=True, channel="chan")
+    assert cutter.trigger_clip(reason="manual", current_time=1.0) == final
+    data = json.loads(final.with_suffix(".json").read_text(encoding="utf-8"))
+    assert data["layout_used"] == "vertical-stacked"

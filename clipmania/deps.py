@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
+import sys
 from dataclasses import dataclass
+from pathlib import Path
 
 import click
 from rich.console import Console
@@ -36,6 +39,30 @@ def _get_version(cmd: str) -> str | None:
         return first_line
     except (FileNotFoundError, subprocess.TimeoutExpired, IndexError):
         return None
+
+
+def ensure_interpreter_scripts_on_path() -> None:
+    """Put the running interpreter's script dir (e.g. ``.venv/Scripts``) on PATH.
+
+    yt-dlp and streamlink are usually pip-installed into the same environment as
+    clipmania. Without this, running ``.venv/Scripts/python -m clipmania`` from a
+    shell that hasn't activated the venv can't find them.
+    """
+    exe_dir = Path(sys.executable).resolve().parent
+    candidates = [exe_dir / "Scripts", exe_dir / "bin", exe_dir]
+    # venv launchers: sys.executable may be the base python; sys.prefix is the venv.
+    prefix = Path(sys.prefix)
+    candidates += [prefix / "Scripts", prefix / "bin"]
+    current = os.environ.get("PATH", "").split(os.pathsep)
+    norm = {os.path.normcase(os.path.abspath(p)) for p in current if p}
+    extra = []
+    for d in candidates:
+        key = os.path.normcase(str(d))
+        if d.is_dir() and key not in norm and str(d) not in extra:
+            extra.append(str(d))
+            norm.add(key)
+    if extra:
+        os.environ["PATH"] = os.pathsep.join(extra + current)
 
 
 def check_dependency(name: str, required: bool = True) -> DepInfo:

@@ -20,6 +20,7 @@ class Layout(Enum):
     VERTICAL_STACKED = "vertical-stacked"
     VERTICAL_CROP = "vertical-crop"
     VERTICAL_SMART = "vertical-smart"
+    VERTICAL_FACE = "vertical-face"
 
     @classmethod
     def from_string(cls, value: str) -> Layout:
@@ -59,6 +60,7 @@ def build_filter_for_layout(
     game_crop: str = "1920:1080:0:0",
     cam_height: int = 720,
     game_height: int = 1200,
+    face_crop: str | None = None,
 ) -> tuple[str, bool]:
     """Return ``(filter_str, is_complex)`` for the specified layout mode.
 
@@ -79,6 +81,14 @@ def build_filter_for_layout(
             "scale=1080:1920"
         )
         return filter_str, False
+
+    if layout == Layout.VERTICAL_FACE:
+        # 9:16 window over the streamer (IRL / just chatting).
+        if face_crop:
+            from ..utils import validate_crop
+            validate_crop(face_crop)
+            return f"crop={face_crop},scale=1080:1920", False
+        return build_filter_for_layout(Layout.VERTICAL_CROP)
 
     if layout == Layout.VERTICAL_STACKED:
         from ..utils import validate_crop
@@ -118,8 +128,13 @@ def apply_layout(
     game_crop: str = "1920:1080:0:0",
     cam_height: int = 720,
     game_height: int = 1200,
+    decision: dict | None = None,
 ) -> Path:
     """Apply a layout transformation and return *output_path*.
+
+    For ``VERTICAL_SMART`` the clip is analysed and the best concrete layout is
+    chosen (stacked / face-follow / blur); pass a dict as *decision* to receive
+    what was picked.
 
     Parameters
     ----------
@@ -137,30 +152,61 @@ def apply_layout(
     console.print(f"[bold blue]🖼  Layout:[/] {layout.value}  "
                   f"({info.width}×{info.height} → target)")
 
-    if layout == Layout.VERTICAL_SMART:
-        from .smart_crop import detect_facecam
-        console.print("[dim]   Scanning video frames for streamer facecam…[/]")
-        detection = detect_facecam(input_path)
-        if detection:
+    if layout in (Layout.VERTICAL_SMART, Layout.VERTICAL_FACE):
+        from .scene import analyze_scene, plan_face_crop, plan_stacked
+        console.print("[dim]   Analysing scene (facecam / IRL / gameplay)…[/]")
+        scene = analyze_scene(input_path)
+        chosen = layout
+        if layout == Layout.VERTICAL_SMART:
+            chosen = {
+                "facecam": Layout.VERTICAL_STACKED,
+                "fullcam": Layout.VERTICAL_FACE,
+            }.get(scene.kind, Layout.VERTICAL_BLUR)
+            label = {
+                "facecam": f"webcam {scene.position} → stacked (cam over gameplay)",
+                "fullcam": "IRL / just chatting → face-follow crop",
+            }.get(scene.kind, "gameplay only → blurred fit")
             console.print(
-                f"[bold green]🎯 Smart detection:[/] Found webcam in {detection.position} "
-                f"({detection.cam_crop}, confidence={detection.confidence * 100:.0f}%)"
+                f"[bold green]🎯 Smart layout:[/] {label} "
+                f"[dim](confidence {scene.confidence * 100:.0f}%, {scene.detector})[/]"
             )
+        if decision is not None:
+            decision.update({
+                "layout_used": chosen.value,
+                "scene": scene.kind,
+                "scene_confidence": round(scene.confidence, 2),
+                "cam_box": scene.cam_box,
+            })
+        if chosen == Layout.VERTICAL_STACKED:
             args = _build_vertical_stacked(
                 input_path, output_path, crf, preset,
                 audio_codec=audio_codec, audio_bitrate=audio_bitrate,
-                cam_crop=detection.cam_crop, game_crop=detection.game_crop,
-                cam_height=cam_height, game_height=game_height,
+                **plan_stacked(scene),
+            )
+        elif chosen == Layout.VERTICAL_FACE:
+            args = _build_simple_vf(
+                input_path, output_path, crf, preset, audio_codec, audio_bitrate,
+                build_filter_for_layout(
+                    Layout.VERTICAL_FACE,
+                    face_crop=plan_face_crop(info.width, info.height, scene.subject_cx),
+                )[0],
             )
         else:
-            console.print("[dim]   No webcam detected — falling back to vertical-blur layout.[/]")
             args = _build_vertical_blur(
                 input_path, output_path, crf, preset,
                 audio_codec=audio_codec, audio_bitrate=audio_bitrate,
             )
     elif layout == Layout.VERTICAL_STACKED:
+        from .scene import fit_box_to_aspect
         cam_crop = clamp_crop(cam_crop, info.width, info.height)
         game_crop = clamp_crop(game_crop, info.width, info.height)
+        # Crop each panel to its own shape so scaling never squashes the picture.
+        def _fit(c: str, panel_h: int) -> str:
+            cw, ch, cx, cy = (int(v) for v in c.split(":"))
+            x, y, w_, h_ = fit_box_to_aspect((cx, cy, cw, ch), 1080 / panel_h, info.width, info.height)
+            return f"{w_}:{h_}:{x}:{y}"
+        cam_crop = _fit(cam_crop, cam_height)
+        game_crop = _fit(game_crop, game_height)
         args = _build_vertical_stacked(
             input_path, output_path, crf, preset,
             audio_codec=audio_codec, audio_bitrate=audio_bitrate,
@@ -299,3 +345,21 @@ def _build_vertical_crop(
         str(output_path),
     ]
 
+
+
+def _build_simple_vf(
+    input_path: Path,
+    output_path: Path,
+    crf: int,
+    preset: str,
+    audio_codec: str,
+    audio_bitrate: str,
+    vf: str,
+) -> list[str]:
+    return [
+        "-i", str(input_path),
+        "-vf", vf,
+        "-c:v", "libx264", "-preset", preset, "-crf", str(crf),
+        *_audio_args(audio_codec, audio_bitrate),
+        str(output_path),
+    ]

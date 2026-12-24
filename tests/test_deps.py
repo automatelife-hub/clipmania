@@ -71,3 +71,18 @@ class TestCheckAllDependencies:
         mock_check.side_effect = fake_check
         results = check_all_dependencies(verbose=True)
         assert len(results) == 4
+
+
+def test_ensure_interpreter_scripts_on_path_adds_venv_scripts(tmp_path, monkeypatch):
+    import os, sys
+    from clipmania.deps import ensure_interpreter_scripts_on_path
+    scripts = tmp_path / "Scripts"
+    scripts.mkdir()
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "python.exe"))
+    monkeypatch.setattr(sys, "prefix", str(tmp_path))
+    monkeypatch.setenv("PATH", "C:\Windows")
+    ensure_interpreter_scripts_on_path()
+    parts = os.environ["PATH"].split(os.pathsep)
+    assert parts[0] == str(scripts)
+    ensure_interpreter_scripts_on_path()  # idempotent
+    assert os.environ["PATH"].split(os.pathsep).count(str(scripts)) == 1

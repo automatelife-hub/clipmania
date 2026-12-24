@@ -34,3 +34,12 @@ segment_duration = 5
 playlist_size = 24
 # Stream quality for Streamlink
 quality = "best"
+
+[games]
+# Live clipping happens only while a stream is in one of these games, and the most-watched
+# search (scripts/top_streams.py) follows only streams in them. Case is ignored and a name
+# counts when it appears anywhere. Twitch and Kick go by the stream's category; YouTube's
+# category is just "Gaming", so YouTube goes by the stream title. A watcher checks the game
+# again every 5 minutes and stops clipping when the streamer switches to something else.
+# Set only = [] to clip every game again.
+only = ["Grand Theft Auto VI", "GTA 6", "GTA VI", "GTA6", "GTAVI"]

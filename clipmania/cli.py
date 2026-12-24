@@ -55,6 +55,8 @@ def _ensure_utf8_stdio() -> None:
 def main(ctx: click.Context, config_path: Path | None, output_dir: Path | None, verbose: bool) -> None:
     """ClipMania — capture, clip, transform, and export video from any platform."""
     _ensure_utf8_stdio()
+    from .deps import ensure_interpreter_scripts_on_path
+    ensure_interpreter_scripts_on_path()
     ctx.ensure_object(dict)
 
     overrides = {}
@@ -548,6 +550,70 @@ def montage(ctx: click.Context, clips: tuple[Path, ...], output: Path | None, co
 
 
 # ---------------------------------------------------------------------------
+# hook — re-cut clips so they open on the peak moment
+# ---------------------------------------------------------------------------
+
+@main.command("hook")
+@click.argument("clips", nargs=-1, type=click.Path(exists=True, dir_okay=False, path_type=Path), required=True)
+@click.option("--spike", type=click.FloatRange(min=0), default=None, help="Peak position in seconds (default: read from the clip's .json sidecar).")
+@click.option("--title", default=None, help="Headline drawn on the clip (upper-cased, wrapped to two lines).")
+@click.option("--title-seconds", type=click.FloatRange(min=0), default=0.0, help="Show the headline for this long (default: whole clip).")
+@click.option("--hook-seconds", type=click.FloatRange(min=0.5), default=3.0, help="Length of the teaser shown first (default: 3).")
+@click.option("--lead-in", type=click.FloatRange(min=0), default=14.0, help="Seconds kept before the peak (default: 14).")
+@click.option("--payoff", type=click.FloatRange(min=0), default=12.0, help="Seconds kept after the peak (default: 12).")
+@click.option("--output", "-o", type=click.Path(path_type=Path), default=None, help="Output file path (single clip only).")
+@click.pass_context
+def hook(
+    ctx: click.Context,
+    clips: tuple[Path, ...],
+    spike: float | None,
+    title: str | None,
+    title_seconds: float,
+    hook_seconds: float,
+    lead_in: float,
+    payoff: float,
+    output: Path | None,
+) -> None:
+    """Re-cut clips so they open on the peak moment.
+
+    The first seconds show the peak as a teaser, then the clip plays the lead-up
+    and the reaction. Output is <clip>_hook.mp4 next to each source clip.
+
+    \b
+    Examples:
+      clipmania hook output/kaicenat/clipped/tiktok_kaicenat_*.mp4
+      clipmania hook clip.mp4 --spike 38 --title "Kai loses it in GTA 6"
+    """
+    import subprocess
+
+    from .processing.hook import hook_recut
+
+    cfg: ClipManiaConfig = ctx.obj["config"]
+    if output and len(clips) > 1:
+        raise click.ClickException("--output only works with a single clip.")
+
+    failed = 0
+    for clip_path in clips:
+        try:
+            out = hook_recut(
+                clip_path, output,
+                spike_offset=spike, title=title, title_seconds=title_seconds,
+                hook_seconds=hook_seconds, lead_in=lead_in, payoff=payoff,
+                crf=cfg.crf, preset=cfg.preset, audio_bitrate=cfg.audio_bitrate,
+            )
+        except ValueError as exc:
+            failed += 1
+            console.print(f"[yellow]Skipped[/] {clip_path.name}: {exc}")
+        except subprocess.CalledProcessError as exc:
+            failed += 1
+            console.print(f"[red]FFmpeg failed[/] on {clip_path.name}: {(exc.stderr or '').strip()[-300:]}")
+        else:
+            console.print(f"[bold green]Hook re-cut ready:[/] {out}")
+    if failed == len(clips):
+        raise click.ClickException("No clip could be re-cut.")
+
+
+# ---------------------------------------------------------------------------
 # wizard — interactive prompt-driven clipping
 # ---------------------------------------------------------------------------
 
@@ -785,6 +851,13 @@ def batch(ctx: click.Context, config_file: Path, workers: int, output_dir: Path 
     help="Minimum seconds between generated clips (default: 120).",
 )
 @click.option(
+    "--post-roll",
+    default=20,
+    type=int,
+    help="Seconds to keep recording after an audio spike before cutting, so the "
+         "reaction is in the clip (default: 20, 0 = cut immediately).",
+)
+@click.option(
     "--layout",
     type=click.Choice([l.value for l in Layout]),
     default="vertical-smart",
@@ -813,6 +886,7 @@ def watch(
     clip_interval: int,
     window: int,
     cooldown: int,
+    post_roll: int,
     layout: str,
     platform: str,
     audio_trigger: bool,
@@ -836,6 +910,8 @@ def watch(
         raise click.UsageError("--window must be positive.")
     if cooldown < 0:
         raise click.UsageError("--cooldown must be positive or zero.")
+    if post_roll < 0 or post_roll >= window:
+        raise click.UsageError("--post-roll must be >= 0 and shorter than --window.")
 
     from .ingestion.live_watcher import LiveWatcher
     from .processing.live_cutter import LiveCutterConfig
@@ -857,6 +933,7 @@ def watch(
         interval_seconds=clip_interval,
         enable_audio_trigger=audio_trigger,
         cooldown_seconds=cooldown,
+        post_roll_seconds=post_roll,
         layout=Layout(layout),
         platform=platform,
         fast_single_pass=fast,
@@ -871,8 +948,11 @@ def watch(
         segment_duration=cfg.segment_duration,
         playlist_size=cfg.playlist_size,
         quality=cfg.quality,
+        only_games=cfg.only_games,
     )
 
+    if cfg.only_games:
+        console.print(f"   Only clipped while in: {', '.join(cfg.only_games)}")
     watcher.run()
 
 

@@ -43,6 +43,9 @@ class ClipManiaConfig:
     playlist_size: int = 24
     quality: str = "best"
 
+    # Live clipping only while a stream is in one of these games; empty = every game
+    only_games: tuple[str, ...] = ()
+
 
 def _resolve_buffer_dir(raw: str) -> Path | None:
     """Return *None* (auto-detect) when the value is empty."""
@@ -125,6 +128,15 @@ def load_config(
             cfg.playlist_size = int(live["playlist_size"])
         if "quality" in live:
             cfg.quality = live["quality"]
+        games = data.get("games", {})
+        if isinstance(games, dict) and "only" in games:
+            only = games["only"]
+            if not isinstance(only, list) or not all(isinstance(g, str) for g in only):
+                raise ValueError(
+                    f"In {path}, [games] only must be a list of game names in quotes, "
+                    'such as ["Grand Theft Auto VI"].'
+                )
+            cfg.only_games = tuple(only)
 
     # Apply CLI overrides
     if overrides:
